@@ -16,6 +16,19 @@ The earlier `POST /users/login` still returns public user details for compatibil
 - [GitHub Actions](https://github.com/tkg1121/fastapi-postgres-calculator/actions)
 - [Module 9 SQL exercise and screenshots](docs/Module9-README.md)
 
+## Module 13 submission
+
+- [Submission PDF with links, genuine browser and CI screenshots, and reflection](docs/Module13.pdf)
+- [Separate reflection PDF](docs/Module13%20Reflection.pdf)
+- [Successful source workflow](https://github.com/tkg1121/fastapi-postgres-calculator/actions/runs/46795136819) for commit [`1f7bb8a`](https://github.com/tkg1121/fastapi-postgres-calculator/commit/1f7bb8a1a9bc4f3c2c1a3f30b1f4ee83dfd936c9)
+- Browser screenshots: [registration](docs/module13/register.png), [login](docs/module13/login.png), and [invalid login](docs/module13/login-error.png)
+- [Passing Playwright evidence](docs/module13/playwright-tests.png), [GitHub Actions success](docs/module13/github-actions.png), and [published Docker Hub tag](docs/module13/dockerhub.png)
+
+The source workflow passed the PostgreSQL and browser tests, Compose checks,
+image scan, Docker Hub push, and published-image pull check. The account-page
+screenshots were captured from the running local Docker Compose application;
+the CI and image screenshots show the completed source run and its exact tag.
+
 ## Module 13 authentication and web pages
 
 | Request | Purpose | Successful result |
