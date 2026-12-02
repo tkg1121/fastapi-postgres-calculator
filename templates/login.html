@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Log in | FastAPI Calculator</title>
+    <style>
+        :root { color-scheme: light; font-family: Arial, sans-serif; }
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; background: #f3f6fa; color: #17243a; }
+        header { background: #12243d; color: white; }
+        nav { max-width: 960px; margin: auto; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+        nav strong { font-size: 1rem; }
+        nav div { display: flex; gap: 18px; }
+        nav a { color: white; text-decoration: none; }
+        nav a:hover, nav a:focus-visible { text-decoration: underline; }
+        main { max-width: 480px; margin: 64px auto; padding: 0 20px; }
+        .card { background: white; border: 1px solid #dce3ec; border-radius: 14px; padding: 32px; box-shadow: 0 12px 36px #12243d12; }
+        h1 { margin: 0 0 8px; font-size: 1.8rem; }
+        .intro { margin: 0 0 28px; color: #4b596c; line-height: 1.5; }
+        form { display: grid; gap: 17px; }
+        label { display: grid; gap: 7px; font-weight: bold; font-size: .94rem; }
+        input { width: 100%; border: 1px solid #a9b6c7; border-radius: 8px; padding: 11px 12px; font: inherit; color: inherit; background: white; }
+        input:focus-visible { outline: 3px solid #bfd8ff; border-color: #195eb9; }
+        button { border: 0; border-radius: 8px; padding: 12px 16px; background: #165ab3; color: white; font: inherit; font-weight: bold; cursor: pointer; }
+        button:hover { background: #104887; }
+        button:disabled { opacity: .65; cursor: wait; }
+        #message { min-height: 1.5em; margin: 0; font-weight: bold; line-height: 1.5; }
+        #message.error { color: #a02222; }
+        #message.success { color: #17603d; }
+        .switch { margin: 22px 0 0; text-align: center; }
+        .switch a { color: #155bad; }
+        @media (max-width: 540px) { main { margin: 28px auto; } .card { padding: 24px 18px; } nav { flex-wrap: wrap; } }
+    </style>
+</head>
+<body>
+    <header>
+        <nav aria-label="Main navigation">
+            <strong>FastAPI Calculator</strong>
+            <div><a href="/">Calculator</a><a href="/register">Register</a></div>
+        </nav>
+    </header>
+    <main>
+        <section class="card" aria-labelledby="page-title">
+            <h1 id="page-title">Log in</h1>
+            <p class="intro">Use the email and password from your account.</p>
+            <form id="login-form" novalidate>
+                <label for="email">Email
+                    <input id="email" name="email" type="email" autocomplete="email" required>
+                </label>
+                <label for="password">Password
+                    <input id="password" name="password" type="password" autocomplete="current-password" required>
+                </label>
+                <button type="submit">Log in</button>
+                <p id="message" role="status" aria-live="polite"></p>
+            </form>
+            <p class="switch">Need an account? <a href="/register">Register</a></p>
+        </section>
+    </main>
+    <script>
+        const form = document.getElementById('login-form');
+        const message = document.getElementById('message');
+        const button = form.querySelector('button[type="submit"]');
+
+        function showMessage(text, kind) {
+            message.textContent = text;
+            message.className = kind;
+        }
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            sessionStorage.removeItem('calculator_access_token');
+            showMessage('', '');
+            const email = form.elements.email.value.trim().toLowerCase();
+            const password = form.elements.password.value;
+
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !form.elements.email.checkValidity()) {
+                showMessage('Enter a valid email address.', 'error');
+                return;
+            }
+            if (!password) {
+                showMessage('Enter your password.', 'error');
+                return;
+            }
+
+            button.disabled = true;
+            try {
+                const response = await fetch('/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+                if (response.status === 401) {
+                    form.elements.password.value = '';
+                    showMessage('Invalid email or password.', 'error');
+                    return;
+                }
+                if (!response.ok) {
+                    showMessage('Unable to sign in right now. Please try again.', 'error');
+                    return;
+                }
+                const data = await response.json();
+                if (data.token_type !== 'bearer' || typeof data.access_token !== 'string') {
+                    throw new Error('Unexpected login response');
+                }
+                sessionStorage.setItem('calculator_access_token', data.access_token);
+                const profileResponse = await fetch('/me', {
+                    headers: { 'Authorization': 'Bearer ' + data.access_token }
+                });
+                if (!profileResponse.ok) {
+                    sessionStorage.removeItem('calculator_access_token');
+                    showMessage('Could not verify your sign-in. Please try again.', 'error');
+                    return;
+                }
+                const profile = await profileResponse.json();
+                form.elements.password.value = '';
+                showMessage('Signed in as ' + profile.username + '.', 'success');
+            } catch (error) {
+                sessionStorage.removeItem('calculator_access_token');
+                showMessage('Could not reach the server. Please try again.', 'error');
+            } finally {
+                button.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>

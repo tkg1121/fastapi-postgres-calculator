@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, FiniteFloat, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.database import get_database_name
+from app.auth import router as auth_router
 from app.calculation_routes import router as calculations_router
 from app.operations import add, divide, multiply, subtract
 from app.users import router as users_router
@@ -21,6 +22,7 @@ from app.users import router as users_router
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
 app = FastAPI(title="FastAPI Calculator")
+app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(calculations_router)
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
@@ -76,7 +78,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
-    if request.url.path == "/users" or request.url.path.startswith("/users/"):
+    if request.url.path in {"/register", "/login", "/users"} or request.url.path.startswith("/users/"):
         # Validation errors can contain raw inputs or user-chosen JSON keys.
         logger.warning("User request validation failed")
         return JSONResponse(status_code=422, content={"error": "Invalid user data."})
@@ -92,6 +94,20 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 async def read_root(request: Request):
     """Serve the calculator page."""
     return templates.TemplateResponse(request=request, name="index.html")
+
+
+@app.get("/register", include_in_schema=False)
+@app.get("/register.html", include_in_schema=False)
+async def registration_page(request: Request):
+    """Serve the registration form."""
+    return templates.TemplateResponse(request=request, name="register.html")
+
+
+@app.get("/login", include_in_schema=False)
+@app.get("/login.html", include_in_schema=False)
+async def login_page(request: Request):
+    """Serve the login form."""
+    return templates.TemplateResponse(request=request, name="login.html")
 
 
 @app.get("/health/db", responses={503: {"model": ErrorResponse}})

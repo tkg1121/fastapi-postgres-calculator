@@ -1,23 +1,50 @@
-# FastAPI Calculator: User and Calculation API
+# FastAPI Calculator: JWT Authentication and Web Forms
 
-This IS601 Module 12 assignment continues my calculator from Modules 8-11. It
-adds registration and login endpoints and a complete Browse, Read, Edit, Add,
-Delete (BREAD) API for persisted calculations. SQLAlchemy stores the records in
-PostgreSQL, Pydantic validates requests and responses, and the existing factory
-computes results. Real database integration tests and GitHub Actions verify the
-routes before a Docker image is published.
+This IS601 Module 13 assignment extends my FastAPI calculator with JWT login,
+browser registration and login forms, and Playwright tests for successful and
+invalid user flows. Registration validates and hashes passwords before storing
+users in PostgreSQL. A valid login returns a 30-minute signed access token; the
+browser sends that token to a protected identity endpoint. GitHub Actions tests,
+scans, and publishes the Docker image.
 
-Login verifies a password and returns public user details. This module does not
-issue tokens or restrict calculation routes; sessions and route authorization are
-optional extensions. The earlier arithmetic endpoints and browser calculator
-remain available and do not save calculation records.
+The calculation BREAD API and browser calculator from earlier modules remain
+available. The new JWT protects `GET /me`; calculation routes are currently public.
+The earlier `POST /users/login` still returns public user details for compatibility.
 
 - [GitHub repository](https://github.com/tkg1121/fastapi-postgres-calculator)
 - [Docker Hub image](https://hub.docker.com/r/tkg1121/fastapi-postgres-calculator)
 - [GitHub Actions](https://github.com/tkg1121/fastapi-postgres-calculator/actions)
 - [Module 9 SQL exercise and screenshots](docs/Module9-README.md)
 
-## Module 12 submission
+## Module 13 authentication and web pages
+
+| Request | Purpose | Successful result |
+| --- | --- | --- |
+| `POST /register` | Validate and store `username`, `email`, and `password` | `201`, public user fields |
+| `POST /login` | Verify an email or username and password | `200`, `access_token` and `token_type: bearer` |
+| `GET /me` | Verify `Authorization: Bearer <token>` and load the user | `200`, public user fields |
+| `GET /register` | Display the browser registration form | HTML page |
+| `GET /login` | Display the browser login form | HTML page |
+
+`POST /register` uses the existing `UserCreate` validation and Argon2 password
+hashing. Duplicate identities return `409`, invalid input returns `422`, and wrong
+login credentials return `401`. Neither public user responses nor the JWT contain
+the password or stored password hash. The JWT uses HS256 with a configured secret,
+an expiry, and a database user ID. `GET /me` checks the signature, expiry, and
+required claims, then confirms that the user still exists.
+
+The registration page asks for a username, email, password, and confirmation.
+The login page asks for email and password. Both pages check inputs before sending
+JSON to the API and show clear success or error feedback. On login, the browser
+stores the access token in `sessionStorage` and uses it as a Bearer token for
+`GET /me`. Closing the browser session clears that storage.
+
+To check the API manually, open `/docs`, register a new user with
+`POST /register`, then submit the same email and password to `POST /login`.
+Copy the returned access token, select **Authorize** in the OpenAPI page, and
+call `GET /me`. A wrong password or a modified/expired token returns `401`.
+
+## Previous Module 12 submission
 
 - [Submission PDF with links, browser screenshots, deployment evidence, and reflection](docs/Module12.pdf)
 - [Separate reflection PDF](docs/Module12%20Reflection.pdf)
@@ -78,6 +105,8 @@ docker compose ps
 | Service | Address |
 | --- | --- |
 | Calculator | [http://localhost:8000](http://localhost:8000) |
+| Registration page | [http://localhost:8000/register](http://localhost:8000/register) |
+| Login page | [http://localhost:8000/login](http://localhost:8000/login) |
 | Interactive API documentation | [http://localhost:8000/docs](http://localhost:8000/docs) |
 | Database connection check | [http://localhost:8000/health/db](http://localhost:8000/health/db) |
 | pgAdmin | [http://localhost:5050](http://localhost:5050) |
@@ -94,6 +123,11 @@ The example passwords are public development values. `.env` is ignored by Git
 and excluded from the image. PostgreSQL initializes its password only when the
 data volume is first created; editing `.env` does not change an existing database
 account's password.
+
+Set `JWT_SECRET_KEY` in `.env` to a unique random value of at least 32 UTF-8
+bytes before deployment. The value in `.env.example` is only for local practice.
+The application rejects login and token verification with a generic `503` if the
+secret is missing or too short. Do not commit a deployment secret to the repo.
 
 The container applies `alembic upgrade head` before starting Uvicorn. The
 application tables are `calculator.users` and `calculator.calculations`, separate
@@ -210,10 +244,12 @@ email with the same password:
 }
 ```
 
-Login returns the same public fields as registration. It requires exactly one
+The legacy `/users/login` route returns the same public fields as registration.
+It requires exactly one
 username or email; a wrong password or unknown identity returns the same `401`
 message. Responses and application logs omit plaintext passwords, stored hashes,
-and connection credentials. No session or token is created.
+and connection credentials. This legacy response has no token; use the new root
+`POST /login` route for JWT authentication.
 
 To check calculation BREAD manually in `/docs`, first run
 `POST /calculations` with this body:
@@ -310,6 +346,7 @@ $env:PGDATABASE = 'fastapi_test'
 $env:PGUSER = 'postgres'
 $env:PGPASSWORD = 'test-password'
 $env:REQUIRE_DATABASE_TESTS = '1'
+$env:JWT_SECRET_KEY = 'local-module13-tests-only-secret-long-enough-2026'
 ```
 
 Or in Bash:
@@ -318,6 +355,7 @@ Or in Bash:
 export DATABASE_URL='postgresql+psycopg://postgres:test-password@127.0.0.1:55432/fastapi_test'
 export PGHOST=127.0.0.1 PGPORT=55432 PGDATABASE=fastapi_test PGUSER=postgres PGPASSWORD=test-password
 export REQUIRE_DATABASE_TESTS=1
+export JWT_SECRET_KEY='local-module13-tests-only-secret-long-enough-2026'
 ```
 
 Apply migrations and run all test layers:
@@ -328,8 +366,9 @@ python -m alembic check
 python -m pytest -v
 ```
 
-The suite covers arithmetic, schemas, password hashing, user registration and
-login, calculation BREAD routes, database constraints, and browser calculations.
+The suite covers arithmetic, schemas, password hashing, JWT validation,
+registration and login, calculation BREAD routes, database constraints, and
+browser calculation and authentication flows.
 The route integration tests exercise real PostgreSQL, including creation,
 retrieval, editing, deletion, invalid inputs, duplicate identities, and rollback.
 
@@ -337,6 +376,14 @@ Database tests use actual PostgreSQL connections and transactions with savepoint
 to isolate changes. `REQUIRE_DATABASE_TESTS=1` makes a missing test connection fail
 rather than silently skipping database tests. Browser tests start and stop their
 own Uvicorn server on an available port.
+
+After applying migrations and setting the connection variables above, run the
+Module 13 JWT route and browser tests with:
+
+```bash
+python -m pytest tests/unit/test_jwt_tokens.py tests/integration/test_jwt_routes.py -v
+python -m pytest tests/e2e/test_auth_pages.py -v --browser chromium
+```
 
 After applying migrations and setting the connection variables above, run the
 new Module 12 route integration tests with:
@@ -370,16 +417,17 @@ Compose volumes are separate and remain intact.
 started manually. The workflow:
 
 1. Starts an isolated PostgreSQL service, applies and checks migrations, then
-   runs all user and calculation unit and integration tests, plus the existing
-   Playwright tests.
+   runs all user, JWT, and calculation unit and integration tests, plus the
+   calculator and authentication Playwright tests.
 2. Runs a separate Compose job with the earlier SQL regression exercises and
    application smoke checks.
 3. After both jobs succeed, builds the application image once and loads it into
    Docker. Trivy scans its operating-system and library packages; HIGH or
    CRITICAL vulnerabilities fail the job. The scan report is retained as a
    workflow artifact.
-4. Starts the scanned image against PostgreSQL and checks registration, login,
-   calculation BREAD, and the earlier calculator routes.
+4. Starts the scanned image against PostgreSQL and checks JWT registration,
+   login, authenticated identity, calculation BREAD, and the earlier calculator
+   routes.
 5. For `main` branch runs outside pull requests, signs in to Docker Hub and
    publishes that same image as `latest` and `sha-<commit>`.
 6. Removes the local image tags, pulls the published image, and runs it by its
@@ -420,6 +468,7 @@ app/models.py                 SQLAlchemy User and Calculation models
 app/schemas.py                User login and creation/response schemas; calculation schemas
 app/calculations.py           Calculation factory and persistence helper
 app/calculation_routes.py     Calculation BREAD API routes
+app/auth.py                   JWT registration, login, and protected identity routes
 app/security.py               Argon2id hash and verify helpers
 app/users.py                  Registration, login, and lookup routes
 app/database.py               Database configuration and sessions
@@ -427,7 +476,9 @@ migrations/                   Alembic user and calculation migrations
 scripts/verify_deployment.py   Container/API smoke checks
 tests/unit/                   Arithmetic, schema, factory, and password tests
 tests/integration/            User and calculation API and real PostgreSQL tests
-tests/e2e/                    Playwright calculator tests
+tests/e2e/                    Playwright calculator and authentication tests
+templates/register.html       Browser registration form
+templates/login.html          Browser login form
 .github/workflows/ci.yml       Tests, image scan, and Docker Hub publishing
 ```
 
@@ -440,7 +491,8 @@ The original MIT license and Keith Williams copyright notice are retained.
 The user model, password handling, and deployment workflow extended that project
 for Module 10. The calculation model, schemas, factory, migration, and associated
 tests extended it for Module 11. Registration, login, and calculation BREAD routes
-extend the same project for Module 12.
+extended the same project for Module 12. JWT routes, browser account forms, and
+Playwright authentication tests extend it for Module 13.
 
 Further reading: [FastAPI's password-hashing example](https://fastapi.tiangolo.com/tutorial/security/oauth2-jwt/)
 and [Docker's test-before-push workflow](https://docs.docker.com/build/ci/github-actions/test-before-push/).

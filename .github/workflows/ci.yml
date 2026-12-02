@@ -35,6 +35,7 @@ jobs:
       PGPASSWORD: test-password
       PGDATABASE: fastapi_test
       REQUIRE_DATABASE_TESTS: "1"
+      JWT_SECRET_KEY: ci-tests-only-change-before-deployment-2026-unique-key
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -87,6 +88,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       IMAGE: tkg1121/fastapi-postgres-calculator
+      JWT_SECRET_KEY: ci-image-tests-only-change-before-deployment-2026
     services:
       postgres:
         image: postgres:17-bookworm
@@ -136,6 +138,7 @@ jobs:
           docker run -d --name calculator-image --network host \
             -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER=postgres \
             -e PGPASSWORD=image-test-password -e PGDATABASE=image_test \
+            -e JWT_SECRET_KEY \
             "$IMAGE:sha-$GITHUB_SHA"
           python3 scripts/verify_deployment.py
           docker rm -f calculator-image
@@ -159,7 +162,8 @@ jobs:
           DIGEST=$(docker image inspect "$IMAGE:sha-$GITHUB_SHA" --format '{{index .RepoDigests 0}}')
           docker run -d --name calculator-published --network host \
             -e PGHOST=127.0.0.1 -e PGPORT=5432 -e PGUSER=postgres \
-            -e PGPASSWORD=image-test-password -e PGDATABASE=image_test "$DIGEST"
+            -e PGPASSWORD=image-test-password -e PGDATABASE=image_test \
+            -e JWT_SECRET_KEY "$DIGEST"
           python3 scripts/verify_deployment.py
           echo "Published and verified: $DIGEST" >> "$GITHUB_STEP_SUMMARY"
       - name: Container logs and cleanup

@@ -8,11 +8,11 @@ import urllib.request
 import uuid
 
 
-def request(base_url, path, data=None, method=None):
+def request(base_url, path, data=None, method=None, headers=None):
     body = None if data is None else json.dumps(data).encode()
     message = urllib.request.Request(
         base_url + path, data=body, method=method,
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **(headers or {})},
     )
     try:
         response = urllib.request.urlopen(message, timeout=5)
@@ -56,6 +56,29 @@ def main(base_url):
     }) == (401, {"error": "Invalid credentials."})
     assert request(base_url, "/users", payload)[0] == 409
     assert request(base_url, "/users/register", {**payload, "email": "invalid"})[0] == 422
+
+    jwt_payload = {
+        **payload,
+        "username": identity + "_jwt",
+        "email": identity + "_jwt@example.com",
+    }
+    status, jwt_user = request(base_url, "/register", jwt_payload)
+    assert status == 201
+    assert set(jwt_user) == {"id", "username", "email", "created_at"}
+    assert jwt_user["email"] == jwt_payload["email"]
+    status, token_response = request(base_url, "/login", {
+        "email": jwt_payload["email"], "password": jwt_payload["password"],
+    })
+    assert status == 200
+    assert token_response["token_type"] == "bearer"
+    assert len(token_response["access_token"].split(".")) == 3
+    bearer = {"Authorization": "Bearer " + token_response["access_token"]}
+    assert request(base_url, "/me", headers=bearer) == (200, jwt_user)
+    assert request(base_url, "/me", headers={"Authorization": "Bearer invalid"})[0] == 401
+    assert request(base_url, "/login", {
+        "email": jwt_payload["email"], "password": "Incorrect verification password!",
+    }) == (401, {"error": "Invalid credentials."})
+    assert request(base_url, "/register", {**jwt_payload, "email": "invalid"})[0] == 422
     assert request(base_url, "/add", {"a": 2, "b": 3}) == (200, {"result": 5.0})
 
     calculations = []
@@ -87,7 +110,7 @@ def main(base_url):
         path = f"/calculations/{calculation['id']}"
         assert request(base_url, path, method="DELETE") == (204, None)
         assert request(base_url, path)[0] == 404
-    print("Image verification passed: database, registration, login, uniqueness, validation, and calculation BREAD.")
+    print("Image verification passed: database, JWT registration/login, authenticated identity, validation, and calculation BREAD.")
 
 
 if __name__ == "__main__":
