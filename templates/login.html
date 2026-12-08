@@ -37,7 +37,7 @@
     <header>
         <nav aria-label="Main navigation">
             <strong>FastAPI Calculator</strong>
-            <div><a href="/">Calculator</a><a href="/register">Register</a></div>
+            <div><a href="/">Calculator</a><a href="/calculator">My calculations</a><a href="/register">Register</a></div>
         </nav>
     </header>
     <main>
@@ -55,12 +55,14 @@
                 <p id="message" role="status" aria-live="polite"></p>
             </form>
             <p class="switch">Need an account? <a href="/register">Register</a></p>
+            <p id="next-step" class="switch" hidden><a href="/calculator">Open my calculations</a></p>
         </section>
     </main>
     <script>
         const form = document.getElementById('login-form');
         const message = document.getElementById('message');
         const button = form.querySelector('button[type="submit"]');
+        const nextStep = document.getElementById('next-step');
 
         function showMessage(text, kind) {
             message.textContent = text;
@@ -70,6 +72,7 @@
         form.addEventListener('submit', async (event) => {
             event.preventDefault();
             sessionStorage.removeItem('calculator_access_token');
+            nextStep.hidden = true;
             showMessage('', '');
             const email = form.elements.email.value.trim().toLowerCase();
             const password = form.elements.password.value;
@@ -115,6 +118,7 @@
                 const profile = await profileResponse.json();
                 form.elements.password.value = '';
                 showMessage('Signed in as ' + profile.username + '.', 'success');
+                nextStep.hidden = false;
             } catch (error) {
                 sessionStorage.removeItem('calculator_access_token');
                 showMessage('Could not reach the server. Please try again.', 'error');

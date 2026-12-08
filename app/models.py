@@ -2,7 +2,10 @@
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Float, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    CheckConstraint, DateTime, Float, ForeignKey, Index, Integer, String,
+    UniqueConstraint, func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -47,10 +50,21 @@ class Calculation(Base):
             name="ck_calculations_result_finite",
         ),
         CheckConstraint("type <> 'divide' OR b <> 0", name="ck_calculations_divisor"),
+        Index("ix_calculations_user_id_id", "user_id", "id"),
         {"schema": "calculator"},
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Rows from earlier modules have no recorded owner and remain inaccessible
+    # through the authenticated API instead of being assigned arbitrarily.
+    user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey(
+            "calculator.users.id", name="fk_calculations_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+    )
     a: Mapped[float] = mapped_column(Float, nullable=False)
     b: Mapped[float] = mapped_column(Float, nullable=False)
     type: Mapped[str] = mapped_column(String(10), nullable=False)

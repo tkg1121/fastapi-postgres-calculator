@@ -12,6 +12,7 @@ from app.security import verify_password
 
 pytestmark = [pytest.mark.integration, pytest.mark.database]
 CALCULATION_FIELDS = {"id", "a", "b", "type", "result", "created_at"}
+JWT_TEST_SECRET = "module14-calculation-tests-secret-with-at-least-thirty-two-bytes"
 
 
 @pytest.fixture
@@ -22,8 +23,21 @@ def registered_user(user_client, user_payload):
 
 
 @pytest.fixture
-def saved_calculation(user_client):
-    response = user_client.post("/calculations", json={"type": "add", "a": 2, "b": 3})
+def calculation_client(user_client, user_payload, monkeypatch):
+    """Exercise the previous BREAD scenarios as an authenticated user."""
+    monkeypatch.setenv("JWT_SECRET_KEY", JWT_TEST_SECRET)
+    assert user_client.post("/register", json=user_payload).status_code == 201
+    login = user_client.post("/login", json={
+        "email": user_payload["email"], "password": user_payload["password"],
+    })
+    assert login.status_code == 200
+    user_client.headers["Authorization"] = "Bearer " + login.json()["access_token"]
+    return user_client
+
+
+@pytest.fixture
+def saved_calculation(calculation_client):
+    response = calculation_client.post("/calculations", json={"type": "add", "a": 2, "b": 3})
     assert response.status_code == 201
     return response.json()
 
@@ -155,9 +169,9 @@ def test_login_rejects_corrupt_stored_hash(user_client, registered_user, user_pa
     ("multiply", -4, 5, -20), ("divide", 9, 2, 4.5),
 ])
 def test_create_calculation_endpoint_persists_computed_result(
-    user_client, db_session, operation, a, b, result,
+    calculation_client, db_session, operation, a, b, result,
 ):
-    response = user_client.post("/calculations", json={"type": operation, "a": a, "b": b})
+    response = calculation_client.post("/calculations", json={"type": operation, "a": a, "b": b})
 
     assert response.status_code == 201
     body = response.json()
@@ -169,36 +183,36 @@ def test_create_calculation_endpoint_persists_computed_result(
     assert stored.created_at.tzinfo is not None
 
 
-def test_calculation_bread_round_trip(user_client, saved_calculation, db_session):
+def test_calculation_bread_round_trip(calculation_client, saved_calculation, db_session):
     path = f"/calculations/{saved_calculation['id']}"
-    assert user_client.get(path).json() == saved_calculation
-    browse = user_client.get("/calculations")
+    assert calculation_client.get(path).json() == saved_calculation
+    browse = calculation_client.get("/calculations")
     assert browse.status_code == 200
     assert saved_calculation in browse.json()
 
-    edited = user_client.put(path, json={"type": "multiply", "a": 4, "b": 5})
+    edited = calculation_client.put(path, json={"type": "multiply", "a": 4, "b": 5})
     assert edited.status_code == 200
     assert edited.json() == {
         **saved_calculation, "type": "multiply", "a": 4.0, "b": 5.0, "result": 20.0,
     }
-    assert user_client.get(path).json() == edited.json()
+    assert calculation_client.get(path).json() == edited.json()
     assert db_session.get(Calculation, saved_calculation["id"]).result == 20
 
-    deleted = user_client.delete(path)
+    deleted = calculation_client.delete(path)
     assert deleted.status_code == 204
     assert deleted.content == b""
-    assert user_client.get(path).status_code == 404
+    assert calculation_client.get(path).status_code == 404
     assert db_session.get(Calculation, saved_calculation["id"]) is None
 
 
-def test_browse_orders_calculations_by_ascending_id(user_client):
+def test_browse_orders_calculations_by_ascending_id(calculation_client):
     created_ids = []
     for number in [7, 2, 9]:
-        response = user_client.post("/calculations", json={"type": "add", "a": number, "b": 1})
+        response = calculation_client.post("/calculations", json={"type": "add", "a": number, "b": 1})
         assert response.status_code == 201
         created_ids.append(response.json()["id"])
 
-    response = user_client.get("/calculations")
+    response = calculation_client.get("/calculations")
 
     assert response.status_code == 200
     ids = [row["id"] for row in response.json()]
@@ -208,9 +222,9 @@ def test_browse_orders_calculations_by_ascending_id(user_client):
 
 
 @pytest.mark.parametrize("method", ["get", "put", "delete"])
-def test_unknown_calculation_returns_not_found(user_client, method):
+def test_unknown_calculation_returns_not_found(calculation_client, method):
     options = {"json": {"type": "add", "a": 1, "b": 2}} if method == "put" else {}
-    response = getattr(user_client, method)("/calculations/2147483647", **options)
+    response = getattr(calculation_client, method)("/calculations/2147483647", **options)
 
     assert response.status_code == 404
     assert response.json() == {"error": "Calculation not found."}
@@ -226,23 +240,23 @@ def test_unknown_calculation_returns_not_found(user_client, method):
     {"type": "add", "a": 1, "b": 2, "result": 999},
 ])
 def test_invalid_calculation_write_does_not_change_database(
-    user_client, db_session, saved_calculation, method, payload,
+    calculation_client, db_session, saved_calculation, method, payload,
 ):
     before = db_session.scalar(select(func.count()).select_from(Calculation))
     path = "/calculations" if method == "post" else f"/calculations/{saved_calculation['id']}"
 
-    response = getattr(user_client, method)(path, json=payload)
+    response = getattr(calculation_client, method)(path, json=payload)
 
     assert response.status_code == 422
     assert db_session.scalar(select(func.count()).select_from(Calculation)) == before
-    assert user_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
+    assert calculation_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
 
 
 @pytest.mark.parametrize("literal", ["NaN", "Infinity", "-Infinity"])
 @pytest.mark.parametrize("method", ["post", "put"])
-def test_calculation_write_rejects_nonfinite_json(user_client, saved_calculation, literal, method):
+def test_calculation_write_rejects_nonfinite_json(calculation_client, saved_calculation, literal, method):
     path = "/calculations" if method == "post" else f"/calculations/{saved_calculation['id']}"
-    response = getattr(user_client, method)(
+    response = getattr(calculation_client, method)(
         path, content='{"type":"add","a":' + literal + ',"b":2}',
         headers={"Content-Type": "application/json"},
     )
@@ -252,29 +266,29 @@ def test_calculation_write_rejects_nonfinite_json(user_client, saved_calculation
 
 @pytest.mark.parametrize("method", ["post", "put"])
 def test_overflow_is_rejected_without_modifying_existing_calculation(
-    user_client, db_session, saved_calculation, method,
+    calculation_client, db_session, saved_calculation, method,
 ):
     before = db_session.scalar(select(func.count()).select_from(Calculation))
     path = "/calculations" if method == "post" else f"/calculations/{saved_calculation['id']}"
-    response = getattr(user_client, method)(path, json={"type": "multiply", "a": 1e308, "b": 2})
+    response = getattr(calculation_client, method)(path, json={"type": "multiply", "a": 1e308, "b": 2})
 
     assert response.status_code == 400
     assert "finite" in response.json()["error"]
     assert db_session.scalar(select(func.count()).select_from(Calculation)) == before
-    assert user_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
+    assert calculation_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
 
 
 @pytest.mark.parametrize("method", ["get", "put", "delete"])
 @pytest.mark.parametrize("identifier", ["0", "-1", "not-an-integer"])
-def test_calculation_ids_must_be_positive_integers(user_client, method, identifier):
+def test_calculation_ids_must_be_positive_integers(calculation_client, method, identifier):
     options = {"json": {"type": "add", "a": 1, "b": 2}} if method == "put" else {}
-    response = getattr(user_client, method)(f"/calculations/{identifier}", **options)
+    response = getattr(calculation_client, method)(f"/calculations/{identifier}", **options)
     assert response.status_code == 422
 
 
 @pytest.mark.parametrize("method", ["post", "put", "delete"])
 def test_failed_commit_rolls_back_calculation_write(
-    user_client, db_session, saved_calculation, monkeypatch, caplog, method,
+    calculation_client, db_session, saved_calculation, monkeypatch, caplog, method,
 ):
     before = db_session.scalar(select(func.count()).select_from(Calculation))
     path = "/calculations" if method == "post" else f"/calculations/{saved_calculation['id']}"
@@ -285,18 +299,18 @@ def test_failed_commit_rolls_back_calculation_write(
     with monkeypatch.context() as patch:
         patch.setattr(db_session, "commit", fail_commit)
         options = {"json": {"type": "multiply", "a": 4, "b": 5}} if method != "delete" else {}
-        response = getattr(user_client, method)(path, **options)
+        response = getattr(calculation_client, method)(path, **options)
 
     assert response.status_code == 503
     assert response.json() == {"error": "Database unavailable."}
     assert "private SQL statement" not in response.text + caplog.text
     assert "private database credentials" not in response.text + caplog.text
     assert db_session.scalar(select(func.count()).select_from(Calculation)) == before
-    assert user_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
+    assert calculation_client.get(f"/calculations/{saved_calculation['id']}").json() == saved_calculation
 
 
-def test_openapi_documents_registration_login_and_bread(user_client):
-    specification = user_client.get("/openapi.json").json()
+def test_openapi_documents_registration_login_and_bread(calculation_client):
+    specification = calculation_client.get("/openapi.json").json()
     expected = {
         "/users/register": {"post"},
         "/users/login": {"post"},

@@ -110,6 +110,12 @@ async def login_page(request: Request):
     return templates.TemplateResponse(request=request, name="login.html")
 
 
+@app.get("/calculator", include_in_schema=False)
+async def calculations_page(request: Request):
+    """Serve the authenticated calculation history interface."""
+    return templates.TemplateResponse(request=request, name="calculations.html")
+
+
 @app.get("/health/db", responses={503: {"model": ErrorResponse}})
 def database_health():
     """Check the Compose database without creating or changing any records."""

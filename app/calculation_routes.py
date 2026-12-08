@@ -9,15 +9,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.calculations import CalculationFactory
 from app.database import get_db
-from app.models import Calculation
+from app.models import Calculation, User
 from app.schemas import CalculationCreate, CalculationRead
 
 
 router = APIRouter(prefix="/calculations", tags=["calculations"])
 logger = logging.getLogger(__name__)
 DatabaseSession = Annotated[Session, Depends(get_db)]
+CurrentUser = Annotated[User, Depends(get_current_user)]
 CalculationId = Annotated[int, Path(gt=0)]
 
 
@@ -38,9 +40,13 @@ def _database_operation(db: Session, operation: str) -> Iterator[None]:
         ) from error
 
 
-def _get_calculation(db: Session, calculation_id: int) -> Calculation:
-    """Resolve a record consistently for read, edit, and delete requests."""
-    record = db.get(Calculation, calculation_id)
+def _get_calculation(db: Session, calculation_id: int, user_id: int) -> Calculation:
+    """Resolve only the current user's record for read, edit, and delete."""
+    record = db.scalar(
+        select(Calculation).where(
+            Calculation.id == calculation_id, Calculation.user_id == user_id,
+        )
+    )
     if record is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -64,24 +70,28 @@ def _build_calculation(calculation: CalculationCreate) -> Calculation:
 
 
 @router.get("", response_model=list[CalculationRead])
-def browse_calculations(db: DatabaseSession):
-    """Return saved calculations in stable primary-key order."""
+def browse_calculations(db: DatabaseSession, current_user: CurrentUser):
+    """Return only the current user's calculations in stable ID order."""
     with _database_operation(db, "browse"):
-        records = db.scalars(select(Calculation).order_by(Calculation.id)).all()
+        records = db.scalars(
+            select(Calculation).where(Calculation.user_id == current_user.id)
+            .order_by(Calculation.id)
+        ).all()
         return [CalculationRead.model_validate(record) for record in records]
 
 
 @router.get("/{calculation_id}", response_model=CalculationRead)
-def read_calculation(calculation_id: CalculationId, db: DatabaseSession):
-    """Return one saved calculation, or report that its ID is missing."""
+def read_calculation(calculation_id: CalculationId, db: DatabaseSession, current_user: CurrentUser):
+    """Return one owned calculation, or report that it is missing."""
     with _database_operation(db, "read"):
-        return CalculationRead.model_validate(_get_calculation(db, calculation_id))
+        return CalculationRead.model_validate(_get_calculation(db, calculation_id, current_user.id))
 
 
 @router.post("", response_model=CalculationRead, status_code=status.HTTP_201_CREATED)
-def add_calculation(calculation: CalculationCreate, db: DatabaseSession):
-    """Compute and persist a new calculation before returning its fields."""
+def add_calculation(calculation: CalculationCreate, db: DatabaseSession, current_user: CurrentUser):
+    """Compute and persist a calculation owned by the authenticated user."""
     record = _build_calculation(calculation)
+    record.user_id = current_user.id
     with _database_operation(db, "create"):
         db.add(record)
         db.flush()
@@ -93,11 +103,12 @@ def add_calculation(calculation: CalculationCreate, db: DatabaseSession):
 
 @router.put("/{calculation_id}", response_model=CalculationRead)
 def edit_calculation(
-    calculation_id: CalculationId, calculation: CalculationCreate, db: DatabaseSession,
+    calculation_id: CalculationId, calculation: CalculationCreate,
+    db: DatabaseSession, current_user: CurrentUser,
 ):
     """Replace the inputs and result while retaining the ID and creation time."""
     with _database_operation(db, "edit"):
-        record = _get_calculation(db, calculation_id)
+        record = _get_calculation(db, calculation_id, current_user.id)
         replacement = _build_calculation(calculation)
         record.a = replacement.a
         record.b = replacement.b
@@ -111,10 +122,10 @@ def edit_calculation(
 
 
 @router.delete("/{calculation_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_calculation(calculation_id: CalculationId, db: DatabaseSession):
-    """Delete one saved calculation and return an empty successful response."""
+def delete_calculation(calculation_id: CalculationId, db: DatabaseSession, current_user: CurrentUser):
+    """Delete one owned calculation and return an empty successful response."""
     with _database_operation(db, "delete"):
-        record = _get_calculation(db, calculation_id)
+        record = _get_calculation(db, calculation_id, current_user.id)
         db.delete(record)
         db.commit()
     logger.info("Calculation deleted id=%s", calculation_id)

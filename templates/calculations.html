@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Calculations | FastAPI Calculator</title>
+    <style>
+        :root { color-scheme: light; font-family: Arial, sans-serif; }
+        * { box-sizing: border-box; }
+        body { margin: 0; color: #17243a; background: #f3f6fa; }
+        header { background: #12243d; color: white; }
+        nav { max-width: 1080px; margin: auto; padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+        nav div { display: flex; gap: 18px; flex-wrap: wrap; }
+        nav a { color: white; text-decoration: none; }
+        nav a:hover, nav a:focus-visible { text-decoration: underline; }
+        main { max-width: 1080px; margin: 42px auto; padding: 0 20px 60px; }
+        h1 { margin: 0 0 8px; font-size: 2rem; }
+        h2 { margin: 0 0 18px; font-size: 1.3rem; }
+        .intro { margin: 0 0 26px; color: #4b596c; line-height: 1.5; }
+        .card { background: white; border: 1px solid #dce3ec; border-radius: 14px; padding: 26px; box-shadow: 0 8px 26px #12243d0d; }
+        .grid { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); align-items: start; gap: 22px; }
+        .fields { display: grid; gap: 16px; }
+        label { display: grid; gap: 7px; font-weight: bold; font-size: .94rem; }
+        input, select { width: 100%; padding: 11px 12px; border: 1px solid #a9b6c7; border-radius: 8px; background: white; color: inherit; font: inherit; }
+        input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible { outline: 3px solid #90bbf5; outline-offset: 2px; }
+        button { border: 0; border-radius: 8px; padding: 10px 14px; background: #165ab3; color: white; font: inherit; font-weight: bold; cursor: pointer; }
+        button:hover { background: #104887; }
+        button:disabled { opacity: .6; cursor: wait; }
+        button.secondary { background: #e9eef5; color: #17243a; }
+        button.secondary:hover { background: #dce5f0; }
+        button.danger { background: #a32e32; }
+        button.danger:hover { background: #842226; }
+        .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+        .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+        .toolbar h2 { margin: 0; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { border-bottom: 1px solid #e3e8ef; padding: 11px 8px; white-space: nowrap; }
+        th { color: #4b596c; font-size: .82rem; text-transform: uppercase; letter-spacing: .03em; }
+        td.controls { display: flex; gap: 6px; }
+        td.controls button { padding: 7px 9px; font-size: .85rem; }
+        #status { min-height: 1.5em; margin: 0 0 18px; font-weight: bold; line-height: 1.5; }
+        #status.error { color: #a02222; }
+        #status.success { color: #17603d; }
+        #auth-gate { text-align: center; }
+        #auth-gate p { line-height: 1.5; }
+        #auth-gate a { color: #155bad; }
+        #empty { margin: 12px 0 2px; color: #4b596c; }
+        #details { margin-top: 22px; }
+        #details p { margin: 0; line-height: 1.6; }
+        [hidden] { display: none !important; }
+        @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } main { margin-top: 25px; } .card { padding: 20px; } nav { flex-wrap: wrap; } }
+    </style>
+</head>
+<body>
+    <header>
+        <nav aria-label="Main navigation">
+            <strong>FastAPI Calculator</strong>
+            <div><a href="/">Quick calculator</a><a href="/calculator" aria-current="page">My calculations</a><a href="/login">Log in</a><a href="/register">Register</a></div>
+        </nav>
+    </header>
+    <main>
+        <h1>My calculations</h1>
+        <p class="intro" id="welcome">Save your work and return to it later.</p>
+        <p id="status" role="status" aria-live="polite"></p>
+
+        <section id="auth-gate" class="card" hidden>
+            <h2>Sign in to continue</h2>
+            <p id="auth-explanation">Your saved calculations are available after you log in.</p>
+            <a href="/login">Go to login</a>
+        </section>
+
+        <div id="workspace" class="grid" hidden>
+            <section class="card" aria-labelledby="form-title">
+                <h2 id="form-title">Add a calculation</h2>
+                <form id="calculation-form" class="fields" novalidate>
+                    <label for="first-number">First number
+                        <input id="first-number" name="a" type="number" step="any" inputmode="decimal" required>
+                    </label>
+                    <label for="operation">Operation
+                        <select id="operation" name="type" required>
+                            <option value="">Choose an operation</option>
+                            <option value="add">Add</option>
+                            <option value="subtract">Subtract</option>
+                            <option value="multiply">Multiply</option>
+                            <option value="divide">Divide</option>
+                        </select>
+                    </label>
+                    <label for="second-number">Second number
+                        <input id="second-number" name="b" type="number" step="any" inputmode="decimal" required>
+                    </label>
+                    <div class="actions">
+                        <button id="submit-button" type="submit">Save calculation</button>
+                        <button id="cancel-edit" type="button" class="secondary" hidden>Cancel edit</button>
+                    </div>
+                </form>
+            </section>
+
+            <section class="card" aria-labelledby="history-title">
+                <div class="toolbar">
+                    <h2 id="history-title">History</h2>
+                    <button id="refresh-button" type="button" class="secondary">Refresh</button>
+                </div>
+                <p id="empty" hidden>No saved calculations yet.</p>
+                <div class="table-wrap">
+                    <table id="history-table" hidden>
+                        <thead><tr><th scope="col">ID</th><th scope="col">First</th><th scope="col">Operation</th><th scope="col">Second</th><th scope="col">Result</th><th scope="col">Actions</th></tr></thead>
+                        <tbody id="history-body"></tbody>
+                    </table>
+                </div>
+                <section id="details" aria-labelledby="details-title" hidden>
+                    <h2 id="details-title">Calculation details</h2>
+                    <p id="details-text"></p>
+                </section>
+            </section>
+        </div>
+    </main>
+    <script>
+        const tokenKey = 'calculator_access_token';
+        const form = document.getElementById('calculation-form');
+        const statusLine = document.getElementById('status');
+        const body = document.getElementById('history-body');
+        const allowedTypes = new Set(['add', 'subtract', 'multiply', 'divide']);
+        const operationNames = { add: 'Add', subtract: 'Subtract', multiply: 'Multiply', divide: 'Divide' };
+        let editingId = null;
+        let confirmingId = null;
+        let records = [];
+
+        function showStatus(message, kind = '') {
+            statusLine.textContent = message;
+            statusLine.className = kind;
+        }
+
+        function requireLogin(expired = false) {
+            sessionStorage.removeItem(tokenKey);
+            records = [];
+            confirmingId = null;
+            renderHistory();
+            resetForm();
+            document.getElementById('details-text').textContent = '';
+            document.getElementById('details').hidden = true;
+            document.getElementById('welcome').textContent = 'Save your work and return to it later.';
+            document.getElementById('workspace').hidden = true;
+            document.getElementById('auth-gate').hidden = false;
+            document.getElementById('auth-explanation').textContent = expired
+                ? 'Your session expired. Please log in again.'
+                : 'Your saved calculations are available after you log in.';
+            showStatus(expired ? 'Session expired. Please log in again.' : 'Please log in to view your calculations.', 'error');
+        }
+
+        async function apiRequest(path, options = {}) {
+            const token = sessionStorage.getItem(tokenKey);
+            if (!token) {
+                requireLogin();
+                return null;
+            }
+            const response = await fetch(path, {
+                ...options,
+                headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), Authorization: 'Bearer ' + token }
+            });
+            if (response.status === 401) {
+                requireLogin(true);
+                return null;
+            }
+            if (!response.ok) {
+                let data = {};
+                try { data = await response.json(); } catch (error) { /* An empty error response has no JSON body. */ }
+                throw new Error(typeof data.error === 'string' ? data.error : 'The request could not be completed.');
+            }
+            return response.status === 204 ? true : response.json();
+        }
+
+        function makeButton(label, action, id, className = 'secondary') {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            button.className = className;
+            button.setAttribute('aria-label', label + ' calculation ' + id);
+            button.dataset.action = action;
+            button.dataset.id = String(id);
+            return button;
+        }
+
+        function renderHistory() {
+            body.replaceChildren();
+            document.getElementById('empty').hidden = records.length > 0;
+            document.getElementById('history-table').hidden = records.length === 0;
+            for (const record of records) {
+                const row = document.createElement('tr');
+                row.dataset.calculationId = String(record.id);
+                for (const value of [record.id, record.a, operationNames[record.type], record.b, record.result]) {
+                    const cell = document.createElement('td');
+                    cell.textContent = String(value);
+                    row.append(cell);
+                }
+                const controls = document.createElement('td');
+                controls.className = 'controls';
+                controls.append(makeButton('Read', 'read', record.id), makeButton('Edit', 'edit', record.id));
+                if (confirmingId === record.id) {
+                    controls.append(makeButton('Confirm delete', 'confirm-delete', record.id, 'danger'));
+                    controls.append(makeButton('Cancel delete', 'cancel-delete', record.id));
+                } else {
+                    controls.append(makeButton('Delete', 'delete', record.id, 'danger'));
+                }
+                row.append(controls);
+                body.append(row);
+            }
+        }
+
+        async function loadHistory() {
+            try {
+                const result = await apiRequest('/calculations');
+                if (result === null) return false;
+                records = result;
+                confirmingId = null;
+                renderHistory();
+                return true;
+            } catch (error) {
+                showStatus(error.message === 'Failed to fetch' ? 'Could not reach the server. Please try again.' : error.message, 'error');
+                return false;
+            }
+        }
+
+        function resetForm() {
+            editingId = null;
+            form.reset();
+            document.getElementById('form-title').textContent = 'Add a calculation';
+            document.getElementById('submit-button').textContent = 'Save calculation';
+            document.getElementById('cancel-edit').hidden = true;
+        }
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const aInput = form.elements.a;
+            const bInput = form.elements.b;
+            const a = aInput.valueAsNumber;
+            const b = bInput.valueAsNumber;
+            const type = form.elements.type.value;
+            if (!aInput.value.trim() || !bInput.value.trim() || !Number.isFinite(a) || !Number.isFinite(b)) {
+                showStatus('Enter a valid number in both fields.', 'error');
+                return;
+            }
+            if (!allowedTypes.has(type)) {
+                showStatus('Choose a valid operation.', 'error');
+                return;
+            }
+            if (type === 'divide' && b === 0) {
+                showStatus('Cannot divide by zero.', 'error');
+                return;
+            }
+            const id = editingId;
+            const button = document.getElementById('submit-button');
+            button.disabled = true;
+            try {
+                const result = await apiRequest(id === null ? '/calculations' : '/calculations/' + id, {
+                    method: id === null ? 'POST' : 'PUT',
+                    body: JSON.stringify({ a, b, type })
+                });
+                if (result === null) return;
+                resetForm();
+                document.getElementById('details').hidden = true;
+                if (await loadHistory()) {
+                    showStatus(id === null ? 'Calculation saved.' : 'Calculation updated.', 'success');
+                }
+            } catch (error) {
+                showStatus(error.message === 'Failed to fetch' ? 'Could not reach the server. Please try again.' : error.message, 'error');
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        body.addEventListener('click', async (event) => {
+            const button = event.target.closest('button[data-action]');
+            if (!button) return;
+            const id = Number(button.dataset.id);
+            const action = button.dataset.action;
+            if (action === 'cancel-delete') {
+                confirmingId = null;
+                renderHistory();
+                return;
+            }
+            if (action === 'delete') {
+                confirmingId = id;
+                renderHistory();
+                return;
+            }
+            if (action === 'edit') {
+                const record = records.find((item) => item.id === id);
+                if (!record) return;
+                editingId = id;
+                form.elements.a.value = record.a;
+                form.elements.b.value = record.b;
+                form.elements.type.value = record.type;
+                document.getElementById('form-title').textContent = 'Edit calculation #' + id;
+                document.getElementById('submit-button').textContent = 'Save changes';
+                document.getElementById('cancel-edit').hidden = false;
+                showStatus('Editing calculation #' + id + '.', '');
+                form.elements.a.focus();
+                return;
+            }
+            button.disabled = true;
+            try {
+                if (action === 'read') {
+                    const record = await apiRequest('/calculations/' + id);
+                    if (record === null) return;
+                    document.getElementById('details-text').textContent =
+                        'Calculation #' + record.id + ': ' + record.a + ' ' + operationNames[record.type] + ' ' + record.b + ' = ' + record.result + '.';
+                    document.getElementById('details').hidden = false;
+                    showStatus('Calculation loaded.', 'success');
+                } else if (action === 'confirm-delete') {
+                    const result = await apiRequest('/calculations/' + id, { method: 'DELETE' });
+                    if (result === null) return;
+                    if (editingId === id) resetForm();
+                    document.getElementById('details').hidden = true;
+                    if (await loadHistory()) showStatus('Calculation deleted.', 'success');
+                }
+            } catch (error) {
+                showStatus(error.message === 'Failed to fetch' ? 'Could not reach the server. Please try again.' : error.message, 'error');
+            } finally {
+                button.disabled = false;
+            }
+        });
+
+        document.getElementById('cancel-edit').addEventListener('click', () => {
+            resetForm();
+            showStatus('Edit canceled.');
+        });
+        document.getElementById('refresh-button').addEventListener('click', loadHistory);
+
+        async function start() {
+            if (!sessionStorage.getItem(tokenKey)) {
+                requireLogin();
+                return;
+            }
+            try {
+                const profile = await apiRequest('/me');
+                if (profile === null) return;
+                document.getElementById('welcome').textContent = 'Signed in as ' + profile.username + '. Save your work and return to it later.';
+                document.getElementById('workspace').hidden = false;
+                await loadHistory();
+            } catch (error) {
+                showStatus('Could not load your account. Please try again.', 'error');
+            }
+        }
+        start();
+    </script>
+</body>
+</html>

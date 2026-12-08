@@ -80,37 +80,63 @@ def main(base_url):
     }) == (401, {"error": "Invalid credentials."})
     assert request(base_url, "/register", {**jwt_payload, "email": "invalid"})[0] == 422
     assert request(base_url, "/add", {"a": 2, "b": 3}) == (200, {"result": 5.0})
+    assert request(base_url, "/calculations")[0] == 401
+    assert request(base_url, "/calculations", {"type": "add", "a": 2, "b": 3})[0] == 401
 
     calculations = []
     for operation, a, b, expected in [
         ("add", 2, 3, 5), ("subtract", 8, 2, 6),
         ("multiply", 4, 5, 20), ("divide", 9, 2, 4.5),
     ]:
-        status, calculation = request(base_url, "/calculations", {"type": operation, "a": a, "b": b})
+        status, calculation = request(
+            base_url, "/calculations", {"type": operation, "a": a, "b": b}, headers=bearer,
+        )
         assert status == 201, f"Calculation creation returned {status}"
         assert set(calculation) == {"id", "a", "b", "type", "result", "created_at"}
         assert calculation["result"] == expected
-        assert request(base_url, f"/calculations/{calculation['id']}") == (200, calculation)
+        assert request(base_url, f"/calculations/{calculation['id']}", headers=bearer) == (200, calculation)
         calculations.append(calculation)
 
-    status, history = request(base_url, "/calculations")
+    status, history = request(base_url, "/calculations", headers=bearer)
     assert status == 200
-    assert all(calculation in history for calculation in calculations)
+    assert history == calculations
     assert [row["id"] for row in history] == sorted(row["id"] for row in history)
+
+    other_payload = {
+        **jwt_payload,
+        "username": identity + "_other",
+        "email": identity + "_other@example.com",
+    }
+    assert request(base_url, "/register", other_payload)[0] == 201
+    status, other_token = request(base_url, "/login", {
+        "email": other_payload["email"], "password": other_payload["password"],
+    })
+    assert status == 200
+    other_bearer = {"Authorization": "Bearer " + other_token["access_token"]}
+    assert request(base_url, "/calculations", headers=other_bearer) == (200, [])
     first = calculations[0]
+    first_path = f"/calculations/{first['id']}"
+    assert request(base_url, first_path, headers=other_bearer)[0] == 404
+    assert request(
+        base_url, first_path, {"type": "add", "a": 1, "b": 1},
+        method="PUT", headers=other_bearer,
+    )[0] == 404
+    assert request(base_url, first_path, method="DELETE", headers=other_bearer)[0] == 404
+
     status, updated = request(
-        base_url, f"/calculations/{first['id']}", {"type": "Sub", "a": 9, "b": 4}, method="PUT",
+        base_url, f"/calculations/{first['id']}", {"type": "Sub", "a": 9, "b": 4},
+        method="PUT", headers=bearer,
     )
     assert status == 200
     assert updated == {**first, "type": "subtract", "a": 9.0, "b": 4.0, "result": 5.0}
-    assert request(base_url, "/calculations", {"type": "power", "a": 2, "b": 3})[0] == 422
-    assert request(base_url, "/calculations", {"type": "divide", "a": 2, "b": 0})[0] == 422
-    assert request(base_url, "/calculations", {"type": "multiply", "a": 1e308, "b": 2})[0] == 400
+    assert request(base_url, "/calculations", {"type": "power", "a": 2, "b": 3}, headers=bearer)[0] == 422
+    assert request(base_url, "/calculations", {"type": "divide", "a": 2, "b": 0}, headers=bearer)[0] == 422
+    assert request(base_url, "/calculations", {"type": "multiply", "a": 1e308, "b": 2}, headers=bearer)[0] == 400
     for calculation in calculations:
         path = f"/calculations/{calculation['id']}"
-        assert request(base_url, path, method="DELETE") == (204, None)
-        assert request(base_url, path)[0] == 404
-    print("Image verification passed: database, JWT registration/login, authenticated identity, validation, and calculation BREAD.")
+        assert request(base_url, path, method="DELETE", headers=bearer) == (204, None)
+        assert request(base_url, path, headers=bearer)[0] == 404
+    print("Image verification passed: database, JWT identity, and user-scoped calculation BREAD.")
 
 
 if __name__ == "__main__":

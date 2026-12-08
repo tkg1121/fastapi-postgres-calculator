@@ -19,10 +19,22 @@ def test_migration_created_calculation_columns_and_primary_key(postgres_engine):
 
     assert database.has_table("calculations", schema="calculator")
     columns = {column["name"]: column for column in database.get_columns("calculations", schema="calculator")}
-    assert set(columns) == {"id", "type", "a", "b", "result", "created_at"}
-    assert all(not column["nullable"] for column in columns.values())
+    original_columns = {"id", "type", "a", "b", "result", "created_at"}
+    assert set(columns) == original_columns | {"user_id"}
+    assert all(not columns[name]["nullable"] for name in original_columns)
+    assert columns["user_id"]["nullable"]  # Historical rows have no known owner.
     assert columns["created_at"]["default"] is not None
     assert database.get_pk_constraint("calculations", schema="calculator")["constrained_columns"] == ["id"]
+    foreign_keys = database.get_foreign_keys("calculations", schema="calculator")
+    assert any(
+        key["constrained_columns"] == ["user_id"]
+        and key["referred_table"] == "users"
+        and key["referred_schema"] == "calculator"
+        and key["options"].get("ondelete") == "CASCADE"
+        for key in foreign_keys
+    )
+    indexes = database.get_indexes("calculations", schema="calculator")
+    assert any(index["name"] == "ix_calculations_user_id_id" for index in indexes)
 
 
 @pytest.mark.parametrize("operation,a,b,expected", [
