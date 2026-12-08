@@ -18,6 +18,20 @@ scans, and publishes the Docker image.
 - [GitHub Actions](https://github.com/tkg1121/fastapi-postgres-calculator/actions)
 - [Module 9 SQL exercise and screenshots](docs/Module9-README.md)
 
+## Module 14 submission
+
+- [Submission PDF with links, genuine browser and CI screenshots, and reflection](docs/Module14.pdf)
+- [Separate reflection PDF](docs/Module14%20Reflection.pdf)
+- [Successful source workflow](https://github.com/tkg1121/fastapi-postgres-calculator/actions/runs/48171704047) for commit [`3e0f44c`](https://github.com/tkg1121/fastapi-postgres-calculator/commit/3e0f44cf73c0c15f9061638a7b255bec3162a29f)
+- Browser evidence: [add](docs/module14/calculation-create.png), [browse](docs/module14/calculation-browse.png), [read](docs/module14/calculation-read.png), [edit](docs/module14/calculation-edit.png), [delete](docs/module14/calculation-delete.png), and [login requirement](docs/module14/calculation-unauthorized.png)
+- [Nine passing local Playwright tests](docs/module14/playwright-tests.png), [successful GitHub Actions run](docs/module14/github-actions.png), and [published Docker Hub tag](docs/module14/dockerhub.png)
+
+The source workflow passed PostgreSQL and browser tests, Compose checks, the
+container security scan, Docker Hub publication, and a pull-back smoke check.
+The browser images were captured from the running local Compose application;
+the Playwright image shows a separate local terminal run. The CI and registry
+images show the completed source run and its exact image tag.
+
 ## Module 14 authenticated calculations
 
 | Request | Purpose |
